@@ -20,3 +20,9 @@ npx --yes newman run collections/petstore-collection.json \
 ```
 
 Run without fail-fast options so that deletion still runs after assertion failures. An interrupted run or an unavailable API can prevent cleanup. If necessary, use the ID from the run output to delete that run’s pet and verify it returns 404.
+
+## GitHub Actions reports
+
+Open [API regression (Newman)](https://github.com/sloowpoke/ai-api-testing/actions/workflows/newman.yml), select a run, and find `newman-report` (JSON) and `newman-html-report` (HTML) under **Artifacts**. Extract the HTML artifact and open `index.html` in a browser.
+
+The [GitHub Pages report](https://sloowpoke.github.io/ai-api-testing/) shows the latest published run from `main`. Newman assertion failures still fail the test job, and the generated HTML is still uploaded and published. If a run stops before generating HTML, Pages keeps the previous report.

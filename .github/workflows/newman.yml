@@ -14,6 +14,8 @@ permissions:
 jobs:
   newman:
     runs-on: ubuntu-latest
+    outputs:
+      pages-artifact: ${{ steps.pages-artifact.outcome }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
@@ -26,11 +28,15 @@ jobs:
           node-version: '20'
           package-manager-cache: false
 
+      - name: Install Newman and HTML reporter
+        run: npm install --prefix "$RUNNER_TEMP/newman" newman@6 newman-reporter-htmlextra
+
       - name: Run Petstore regression
         run: |
-          npx --yes newman@6 run collections/petstore-collection.json \
-            --reporters cli,json \
-            --reporter-json-export results/newman.json
+          "$RUNNER_TEMP/newman/node_modules/.bin/newman" run collections/petstore-collection.json \
+            --reporters cli,json,htmlextra \
+            --reporter-json-export results/newman.json \
+            --reporter-htmlextra-export reports/index.html
 
       - name: Upload Newman JSON report
         if: ${{ !cancelled() }}
@@ -39,3 +45,33 @@ jobs:
           name: newman-report
           path: results/newman.json
           if-no-files-found: error
+
+      - name: Upload Newman HTML report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: newman-html-report
+          path: reports/index.html
+          if-no-files-found: error
+
+      - name: Upload GitHub Pages artifact
+        id: pages-artifact
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles('reports/index.html') != '' }}
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: reports
+
+  deploy-pages:
+    needs: newman
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.newman.outputs.pages-artifact == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Newman HTML report
+        id: deployment
+        uses: actions/deploy-pages@v4
