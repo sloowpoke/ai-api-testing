@@ -6,13 +6,43 @@ on:
     paths:
       - collections/petstore-collection.json
       - .github/workflows/newman.yml
+      - .github/scripts/jira-gate.py
+  schedule:
+    - cron: '0 7 * * 1'
   workflow_dispatch:
+    inputs:
+      jira_gate:
+        description: Run the Jira gate before Newman
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  jira-gate:
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.jira_gate) }}
+    runs-on: ubuntu-latest
+    outputs:
+      run-newman: ${{ steps.search.outputs.run-newman }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Authenticate and search Jira
+        id: search
+        env:
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: python3 .github/scripts/jira-gate.py
+
   newman:
+    needs: jira-gate
+    if: >-
+      ${{ !cancelled() && (needs.jira-gate.result == 'skipped' ||
+      (needs.jira-gate.result == 'success' && needs.jira-gate.outputs.run-newman == 'true')) }}
     runs-on: ubuntu-latest
     outputs:
       pages-artifact: ${{ steps.pages-artifact.outcome }}
@@ -32,6 +62,7 @@ jobs:
         run: npm install --prefix "$RUNNER_TEMP/newman" newman@6 newman-reporter-htmlextra
 
       - name: Run Petstore regression
+        id: run-newman
         run: |
           "$RUNNER_TEMP/newman/node_modules/.bin/newman" run collections/petstore-collection.json \
             --reporters cli,json,htmlextra \
@@ -56,12 +87,12 @@ jobs:
 
       - name: Upload GitHub Pages artifact
         id: pages-artifact
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && hashFiles('reports/index.html') != '' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.run-newman.outcome != 'skipped' && hashFiles('reports/index.html') != '' }}
         uses: actions/upload-pages-artifact@v4
         with:
           path: reports
 
-  deploy-pages:
+  publish-report:
     needs: newman
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.newman.outputs.pages-artifact == 'success' }}
     runs-on: ubuntu-latest
