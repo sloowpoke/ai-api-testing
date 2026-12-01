@@ -26,3 +26,30 @@ Run without fail-fast options so that deletion still runs after assertion failur
 Open [API regression (Newman)](https://github.com/sloowpoke/ai-api-testing/actions/workflows/newman.yml), select a run, and find `newman-report` (JSON) and `newman-html-report` (HTML) under **Artifacts**. Extract the HTML artifact and open `index.html` in a browser.
 
 The [GitHub Pages report](https://sloowpoke.github.io/ai-api-testing/) shows the latest published run from `main`. Newman assertion failures still fail the test job, and the generated HTML is still uploaded and published. If a run stops before generating HTML, Pages keeps the previous report.
+
+## Weekly Jira-gated regression
+
+GitHub Actions starts the workflow every Monday at 07:00 UTC. The `jira-gate` job first verifies the account via `GET /rest/api/3/myself`, then queries `POST /rest/api/3/search/jql`:
+
+```text
+project = PET AND labels = "api-testing" AND status = "Ready for QA" ORDER BY key ASC
+```
+
+The run summary lists matching issue keys and links. With no matches, Newman and report publishing are skipped. Missing credentials, a failed login, or a search error fail the gate. Pushes and manual runs use the usual regression path by default.
+
+Set these repository Actions secrets using the GitHub CLI. Each command prompts for its value without putting it on the command line:
+
+```sh
+gh secret set JIRA_EMAIL --repo sloowpoke/ai-api-testing
+gh secret set JIRA_API_TOKEN --repo sloowpoke/ai-api-testing
+```
+
+Use the Atlassian account email that owns the token and can browse the `PET` project for `JIRA_EMAIL`. For `JIRA_API_TOKEN`, use a [Jira Cloud API token without scopes](https://id.atlassian.com/manage-profile/security/api-tokens) for that same account. The workflow uses the site URL with Atlassian Basic authentication.
+
+To exercise the scheduled-run logic on demand:
+
+```sh
+gh workflow run newman.yml --repo sloowpoke/ai-api-testing --ref main -f jira_gate=true
+```
+
+The Pages job runs on `main` only after Newman has produced an HTML report and the Pages artifact is available. Assertion failures still allow that report to publish.
